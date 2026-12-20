@@ -57,8 +57,8 @@ textarea,input{width:100%;background:#0f1115;color:var(--txt);border:1px solid v
 <div class="row"><input id="link" readonly><button id="copylink" style="flex:0">Copy</button></div>
 </div>
 <div class="panel">
-<div class="row"><button id="ptt">Hold to talk (Space)</button></div>
-<p class="hint" style="margin:6px 0 0">Mic is muted unless held.</p>
+<div class="row"><button id="ptt">Mic off: tap to talk (Space)</button></div>
+<p class="hint" style="margin:6px 0 0">Tap once to start talking, tap again when you've finished.</p>
 </div>
 <div class="panel" id="ready" hidden style="border-color:#ffd60a"><b id="readytxt"></b></div>
 <div class="panel" id="aictl" hidden>
@@ -72,6 +72,8 @@ textarea,input{width:100%;background:#0f1115;color:var(--txt);border:1px solid v
 <button data-ai="left" class="say left">Speak ChatGPT</button>
 <button data-ai="right" class="say right">Speak Grok</button></div>
 <div class="row" style="margin-top:8px"><button onclick="autoAsk('mod')" class="mod">Auto Claude</button><button onclick="autoAsk('left')" class="left">Auto ChatGPT</button><button onclick="autoAsk('right')" class="right">Auto Grok</button></div>
+<div class="row" style="margin-top:8px"><input id="ttopic" placeholder="Test topic, e.g. Should the UK rejoin the EU?"><input id="trounds" type="number" value="10" style="flex:0 0 70px"></div>
+<button id="trun" style="width:100%;margin-top:8px">Run test: ChatGPT vs Grok</button>
 <button id="stopsay" style="width:100%;margin-top:8px">Stop speaking</button>
 </div>
 <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
@@ -87,7 +89,7 @@ left:{label:'ChatGPT (Left)',cls:'left',pitch:1.1,rate:1.08,prompt:'You are a de
 right:{label:'Grok (Right)',cls:'right',pitch:0.85,rate:1.05,prompt:'You are a debater on a live political podcast arguing from a right-of-centre view against a left-leaning politician. Rebut their latest point directly. Under 60 words, spoken style. Reply with only what you will say aloud.'}};
 const q=new URLSearchParams(location.search),room=q.get('room'),isHost=!room;
 const $=s=>document.querySelector(s),st=$('#status'),tr=$('#transcript');
-let myParty='',me,local,peer,conns=[],calls=[],myName=isHost?'Host':'Guest',lines=[];
+const ptt=document.getElementById('ptt');let myParty='',me,local,peer,conns=[],calls=[],myName=isHost?'Host':'Guest',lines=[];
 
 function addLine(who,text,cls=''){lines.push({t:new Date().toLocaleTimeString(),who,text});const p=document.createElement('p');p.innerHTML=`<b class="${cls}">${who}:</b> `;p.append(text);tr.append(p);tr.scrollTop=1e9}
 function broadcast(msg){conns.forEach(c=>c.open&&c.send(msg))}
@@ -119,7 +121,7 @@ async function speak(ai,text,send=true){const a=AI[ai];if(!text)return;stopAll(f
  for(const j of jobs){const d=b64(await j);if(id!==stopId)return;playWav(ai,d,id);broadcast({type:'wav',ai,data:d})}}
 function stopAll(send=true){stopId++;speechSynthesis.cancel();window._cur&&window._cur.pause();playQ=Promise.resolve();document.querySelectorAll('.speaking').forEach(t=>t.classList.remove('speaking'));if(send)broadcast({type:'stop'})}
 
-function setMic(on){if(!on&&$('#ptt').classList.contains('on')&&!isHost)setTimeout(()=>conns[0]?.send({type:'turnend',who:myName,party:myParty}),1200);local&&local.getAudioTracks().forEach(t=>t.enabled=on);$('#ptt').classList.toggle('on',on);on?rec.start():rec.stop()}
+function setMic(on){ptt.textContent=on?'Mic ON: tap when finished':'Mic off: tap to talk (Space)';if(!on&&$('#ptt').classList.contains('on')&&!isHost)setTimeout(()=>conns[0]?.send({type:'turnend',who:myName,party:myParty}),1200);local&&local.getAudioTracks().forEach(t=>t.enabled=on);$('#ptt').classList.toggle('on',on);on?rec.start():rec.stop()}
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const rec={r:null,on:false,start(){if(!SR||this.on)return;this.on=true;this.r=new SR();this.r.lang='en-GB';this.r.continuous=true;this.r.interimResults=false;
  this.r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal){const text=e.results[i][0].transcript.trim();if(!text)continue;const m={type:'line',who:myName,text};addLine(myName,text);isHost?broadcast(m):conns[0]?.send(m)}};
@@ -127,10 +129,8 @@ const rec={r:null,on:false,start(){if(!SR||this.on)return;this.on=true;this.r=ne
 
 document.querySelectorAll('.ask').forEach((b,i)=>b.title='Shortcut: '+(i+1));
 addEventListener('keydown',e=>{if(isHost&&['Digit1','Digit2','Digit3'].includes(e.code)&&e.target.tagName!=='INPUT'){document.querySelectorAll('.ask')[+e.code.slice(-1)-1].click()}});
-const ptt=$('#ptt');ptt.onmousedown=()=>setMic(true);ptt.onmouseup=ptt.onmouseleave=()=>setMic(false);
-ptt.ontouchstart=e=>{e.preventDefault();setMic(true)};ptt.ontouchend=()=>setMic(false);
-addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&e.target.tagName!=='INPUT'&&e.target.tagName!=='TEXTAREA'){e.preventDefault();setMic(true)}});
-addEventListener('keyup',e=>{if(e.code==='Space')setMic(false)});
+const micOn=()=>ptt.classList.contains('on');ptt.onclick=()=>setMic(!micOn());
+addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)){e.preventDefault();setMic(!micOn())}});
 
 let pending=null,lastCopied='';window.autoAsk=(ai)=>autoPrep(ai,'Host');
 function buildPrompt(ai){const a=AI[ai];const recent=lines.slice(-14).map(l=>`${l.who}: ${l.text}`).join('\n');return `${a.prompt}\n\nDebate so far:\n${recent||'(just starting)'}\n\nYour turn now. Respond directly to what was just said.`}
@@ -170,6 +170,25 @@ async function guest(){$('#join').hidden=false;$('#gjoin').onclick=async()=>{myN
  const call=peer.call(room,local,{metadata:{name:myName}});wireCall(call,'Studio');st.textContent='Connected to studio'});
  peer.on('call',call=>{call.answer(local);wireCall(call)});
  peer.on('error',e=>st.textContent='Error: '+e.type)}}
+function words(t){return t.toLowerCase().replace(/[^a-z0-9' ]/g,' ').split(/\s+/).filter(Boolean)}
+function wer(ref,hyp){const r=words(ref),h=words(hyp);const d=Array.from({length:r.length+1},(_,i)=>[i]);for(let j=1;j<=h.length;j++)d[0][j]=j;
+ for(let i=1;i<=r.length;i++)for(let j=1;j<=h.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(r[i-1]===h[j-1]?0:1));return r.length?d[r.length][h.length]/r.length:0}
+let heard=[];const _al=addLine;addLine=function(who,text,cls){if(who===myName)heard.push(text);return _al(who,text,cls)};
+let testing=false;
+$('#trun').onclick=async()=>{if(testing){testing=false;$('#trun').textContent='Run test: ChatGPT vs Grok';return}
+ testing=true;$('#trun').textContent='Stop test';const topic=$('#ttopic').value||'Should the UK bring back national service?',n=+$('#trounds').value||10;
+ lines.push({t:'',who:'Moderator (Claude)',text:'Quickfire debate topic: '+topic+'. Keep every answer to one or two sentences.'});
+ const res=[];setMic(true);
+ for(let i=0;i<n&&testing;i++){const ai=i%2?'right':'left';const t0=performance.now();
+  let r;try{r=await (await fetch(VS+'/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai,text:buildPrompt(ai)+' One or two sentences only.'})})).json()}catch(e){r={reply:''}}
+  const think=(performance.now()-t0)/1000;if(!r.reply){res.push({ai,think,ok:false});continue}
+  heard=[];const t1=performance.now();await speak(ai,r.reply);await playQ;const voice=(performance.now()-t1)/1000;await new Promise(z=>setTimeout(z,1500));
+  const w=wer(r.reply,heard.join(' '));res.push({ai,think,voice,w,ok:true});
+  _al('Test',`Turn ${i+1} ${ai==='left'?'ChatGPT':'Grok'}: reply ${think.toFixed(1)}s, spoken ${voice.toFixed(1)}s, transcript accuracy ${Math.round((1-Math.min(w,1))*100)}%`,'mod')}
+ setMic(false);testing=false;$('#trun').textContent='Run test: ChatGPT vs Grok';
+ const ok=res.filter(x=>x.ok),avg=k=>ok.length?(ok.reduce((a,x)=>a+x[k],0)/ok.length):0;
+ const summary=`TEST DONE: ${ok.length}/${res.length} turns worked. Avg reply ${avg('think').toFixed(1)}s, avg transcript accuracy ${Math.round((1-avg('w'))*100)}%.`;
+ _al('Test',summary,'mod');window.testResults={res,summary}};
 if(!SR)addLine('System','Live transcript needs Chrome or Edge.');
 isHost?host():guest();
 </script>
