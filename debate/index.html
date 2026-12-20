@@ -71,6 +71,7 @@ textarea,input{width:100%;background:#0f1115;color:var(--txt);border:1px solid v
 <button data-ai="mod" class="say mod">Speak Claude</button>
 <button data-ai="left" class="say left">Speak ChatGPT</button>
 <button data-ai="right" class="say right">Speak Grok</button></div>
+<div class="row" style="margin-top:8px"><button onclick="autoAsk('mod')" class="mod">Auto Claude</button><button onclick="autoAsk('left')" class="left">Auto ChatGPT</button><button onclick="autoAsk('right')" class="right">Auto Grok</button></div>
 <button id="stopsay" style="width:100%;margin-top:8px">Stop speaking</button>
 </div>
 <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
@@ -102,7 +103,7 @@ function tile(id,name,stream){let t=document.getElementById('v-'+id);if(!t){t=do
  const v=t.querySelector('video');v.srcObject=stream;if(id==='me')v.muted=true;t.querySelector('.name').textContent=name;return t}
 
 let voices=[];speechSynthesis.onvoiceschanged=()=>voices=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('en'));
-const VS='http://localhost:8765';let vsOK=false,playQ=Promise.resolve(),stopId=0;
+const VS='http://localhost:8766';let vsOK=false,playQ=Promise.resolve(),stopId=0;
 fetch(VS).then(r=>vsOK=r.ok).catch(()=>{}).finally(()=>isHost&&addLine('System',vsOK?'Voice server connected (Notes From The Machine voices).':'Voice server not running: using basic browser voices.'));
 const b64=buf=>{let s='',u=new Uint8Array(buf);for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
 function playWav(ai,data,id){playQ=playQ.then(()=>new Promise(res=>{if(id!==stopId)return res();const a=new Audio('data:audio/wav;base64,'+data);const t=$('#t-'+ai);
@@ -131,9 +132,9 @@ ptt.ontouchstart=e=>{e.preventDefault();setMic(true)};ptt.ontouchend=()=>setMic(
 addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&e.target.tagName!=='INPUT'&&e.target.tagName!=='TEXTAREA'){e.preventDefault();setMic(true)}});
 addEventListener('keyup',e=>{if(e.code==='Space')setMic(false)});
 
-let pending=null,lastCopied='';
+let pending=null,lastCopied='';window.autoAsk=(ai)=>autoPrep(ai,'Host');
 function buildPrompt(ai){const a=AI[ai];const recent=lines.slice(-14).map(l=>`${l.who}: ${l.text}`).join('\n');return `${a.prompt}\n\nDebate so far:\n${recent||'(just starting)'}\n\nYour turn now. Respond directly to what was just said.`}
-async function autoPrep(ai,who){pending=ai;const txt=buildPrompt(ai);lastCopied=txt;const n={left:'ChatGPT',right:'Grok',mod:'Claude'}[ai];
+async function autoPrep(ai,who){if(vsOK){$('#ready').hidden=false;$('#readytxt').textContent=`${{left:'ChatGPT',right:'Grok',mod:'Claude'}[ai]} is thinking…`;try{const r=await (await fetch(VS+'/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai,text:buildPrompt(ai)})})).json();$('#ready').hidden=true;if(r.reply){speak(ai,r.reply);return}}catch(e){}$('#readytxt').textContent='Auto failed: use the copy buttons.'}pending=ai;const txt=buildPrompt(ai);lastCopied=txt;const n={left:'ChatGPT',right:'Grok',mod:'Claude'}[ai];
  try{await navigator.clipboard.writeText(txt);$('#readytxt').textContent=`${who} finished. Prompt copied: paste into ${n} now.`}catch(e){$('#readytxt').textContent=`${who} finished. Press ${ai==='left'?2:3} to copy for ${n}.`}
  $('#ready').hidden=false;try{new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=').play()}catch(e){}}
 document.querySelectorAll('.ask').forEach(b=>b.onclick=async()=>{const a=AI[b.dataset.ai];pending=b.dataset.ai;
