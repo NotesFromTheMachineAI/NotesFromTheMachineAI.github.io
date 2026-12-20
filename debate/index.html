@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Question Time</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ccircle cx='20' cy='32' r='10' fill='%23e5484d'/%3E%3Ccircle cx='44' cy='32' r='10' fill='%233e63dd'/%3E%3Crect x='29' y='14' width='6' height='36' rx='3' fill='%23fff'/%3E%3C/svg%3E">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{--bg:#0f1115;--card:#1a1d24;--line:#2a2f3a;--txt:#eef0f4;--mut:#9aa3b2;--left:#e5484d;--right:#3e63dd;--mod:#30a46c}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--txt)}
+header{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line)}
+header svg{width:34px;height:34px}h1{font-size:18px;margin:0;font-weight:600}
+#status{margin-left:auto;font-size:13px;color:var(--mut)}
+main{display:grid;grid-template-columns:1fr 380px;gap:14px;padding:14px;height:calc(100vh - 60px)}
+#stage{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;align-content:start;overflow:auto}
+.tile{background:var(--card);border:2px solid var(--line);border-radius:14px;overflow:hidden;position:relative;aspect-ratio:16/10;display:flex;align-items:center;justify-content:center}
+.tile video{width:100%;height:100%;object-fit:cover}.tile .name{position:absolute;left:8px;bottom:8px;background:#000a;padding:3px 9px;border-radius:8px;font-size:13px}
+.tile .net{position:absolute;right:8px;top:8px;font-size:12px;background:#000a;padding:2px 8px;border-radius:8px}
+.tile.ai{flex-direction:column;gap:6px}.tile.ai .big{font-size:26px;font-weight:700}
+.tile.speaking{border-color:#ffd60a}
+.left{color:var(--left)}.right{color:var(--right)}.mod{color:var(--mod)}
+aside{display:flex;flex-direction:column;gap:10px;min-height:0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+button{background:#2a2f3a;color:var(--txt);border:0;border-radius:10px;padding:10px 12px;font-size:14px;cursor:pointer}
+button:hover{background:#363c4a}button.on{background:#ffd60a;color:#000}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+#transcript{flex:1;overflow:auto;font-size:14px;line-height:1.5}
+#transcript p{margin:0 0 8px}#transcript b{font-weight:600}
+textarea,input{width:100%;background:#0f1115;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit}
+.hint{font-size:12px;color:var(--mut)}#join{padding:40px;max-width:520px;margin:auto}
+</style>
+</head>
+<body>
+<header>
+<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#111"/><circle cx="20" cy="32" r="10" fill="#e5484d"/><circle cx="44" cy="32" r="10" fill="#3e63dd"/><rect x="29" y="14" width="6" height="36" rx="3" fill="#fff"/></svg>
+<h1>AI Question Time</h1><span id="status">Starting…</span>
+</header>
+
+<div id="join" hidden>
+<div class="panel">
+<p>You've been invited to an <b>AI Question Time</b> debate.</p>
+<label>Your name<input id="gname" placeholder="e.g. Max Wilkinson MP"></label><br><br><label>Your party<select id="gparty" style="width:100%;padding:8px;border-radius:10px;background:#0f1115;color:#eef0f4;border:1px solid #2a2f3a"><option value="right">Conservative</option><option value="right">Reform UK</option><option value="left">Labour</option><option value="left">Liberal Democrat</option><option value="left">Green</option><option value="left">Other</option></select></label><br><br>
+<button id="gjoin" style="width:100%">Join with camera and mic</button>
+<p class="hint">Use Chrome or Edge. Allow camera and microphone when asked.</p>
+</div></div>
+
+<main id="app" hidden>
+<section id="stage">
+<div class="tile ai" id="t-mod"><div class="big mod">Moderator</div><div class="hint">Claude</div></div>
+<div class="tile ai" id="t-left"><div class="big left">Left AI</div><div class="hint">ChatGPT</div></div>
+<div class="tile ai" id="t-right"><div class="big right">Right AI</div><div class="hint">Grok</div></div>
+</section>
+<aside>
+<div class="panel" id="hostctl" hidden>
+<div class="hint">Guest link (send to politicians):</div>
+<div class="row"><input id="link" readonly><button id="copylink" style="flex:0">Copy</button></div>
+</div>
+<div class="panel">
+<div class="row"><button id="ptt">Hold to talk (Space)</button></div>
+<p class="hint" style="margin:6px 0 0">Mic is muted unless held.</p>
+</div>
+<div class="panel" id="ready" hidden style="border-color:#ffd60a"><b id="readytxt"></b></div>
+<div class="panel" id="aictl" hidden>
+<div class="hint">Tap Copy → paste in the AI's tab → copy its reply → come back: it speaks automatically</div>
+<div class="row" style="margin-top:8px">
+<button data-ai="mod" class="ask">Copy for Claude</button>
+<button data-ai="left" class="ask">Copy for ChatGPT</button>
+<button data-ai="right" class="ask">Copy for Grok</button></div>
+<div class="row" style="margin-top:8px">
+<button data-ai="mod" class="say mod">Speak Claude</button>
+<button data-ai="left" class="say left">Speak ChatGPT</button>
+<button data-ai="right" class="say right">Speak Grok</button></div>
+<button id="stopsay" style="width:100%;margin-top:8px">Stop speaking</button>
+</div>
+<div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+<div class="row" style="flex:0"><b style="flex:1">Live transcript</b><button id="dl" style="flex:0" hidden>Save</button></div>
+<div id="transcript"></div>
+</div>
+</aside>
+</main>
+
+<script>
+const AI={mod:{label:'Moderator (Claude)',cls:'mod',pitch:1,rate:1.05,prompt:'You are the neutral moderator of a live political debate podcast. Ask the next sharp, fair question, or a follow-up if someone dodged, or correct a factual error from either side. Under 40 words. Reply with only what you will say aloud.'},
+left:{label:'ChatGPT (Left)',cls:'left',pitch:1.1,rate:1.08,prompt:'You are a debater on a live political podcast arguing from a left-of-centre view against a right-leaning politician. Rebut their latest point directly. Under 60 words, spoken style. Reply with only what you will say aloud.'},
+right:{label:'Grok (Right)',cls:'right',pitch:0.85,rate:1.05,prompt:'You are a debater on a live political podcast arguing from a right-of-centre view against a left-leaning politician. Rebut their latest point directly. Under 60 words, spoken style. Reply with only what you will say aloud.'}};
+const q=new URLSearchParams(location.search),room=q.get('room'),isHost=!room;
+const $=s=>document.querySelector(s),st=$('#status'),tr=$('#transcript');
+let myParty='',me,local,peer,conns=[],calls=[],myName=isHost?'Host':'Guest',lines=[];
+
+function addLine(who,text,cls=''){lines.push({t:new Date().toLocaleTimeString(),who,text});const p=document.createElement('p');p.innerHTML=`<b class="${cls}">${who}:</b> `;p.append(text);tr.append(p);tr.scrollTop=1e9}
+function broadcast(msg){conns.forEach(c=>c.open&&c.send(msg))}
+function onMsg(m,from){
+ if(m.type==='line'){addLine(m.who,m.text,m.cls);if(isHost)broadcast(m)}
+ if(m.type==='say'){browserSpeak(m.ai,m.text)}
+ if(m.type==='wav'){playWav(m.ai,m.data,stopId)}
+ if(m.type==='stop'){stopAll(false)}
+ if(m.type==='turnend'&&isHost){autoPrep(m.party==='right'?'left':'right',m.who)}
+ if(m.type==='peers'&&!isHost){m.ids.forEach(id=>{if(id!==peer.id){const c=peer.call(id,local,{metadata:{name:myName}});wireCall(c)}})}
+}
+function tile(id,name,stream){let t=document.getElementById('v-'+id);if(!t){t=document.createElement('div');t.className='tile';t.id='v-'+id;t.innerHTML='<video autoplay playsinline></video><span class="name"></span><span class="net">…</span>';$('#stage').append(t)}
+ const v=t.querySelector('video');v.srcObject=stream;if(id==='me')v.muted=true;t.querySelector('.name').textContent=name;return t}
+
+let voices=[];speechSynthesis.onvoiceschanged=()=>voices=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('en'));
+const VS='http://localhost:8765';let vsOK=false,playQ=Promise.resolve(),stopId=0;
+fetch(VS).then(r=>vsOK=r.ok).catch(()=>{}).finally(()=>isHost&&addLine('System',vsOK?'Voice server connected (Notes From The Machine voices).':'Voice server not running: using basic browser voices.'));
+const b64=buf=>{let s='',u=new Uint8Array(buf);for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
+function playWav(ai,data,id){playQ=playQ.then(()=>new Promise(res=>{if(id!==stopId)return res();const a=new Audio('data:audio/wav;base64,'+data);const t=$('#t-'+ai);
+ t.classList.add('speaking');a.onended=a.onerror=()=>{t.classList.remove('speaking');res()};window._cur=a;a.play().catch(res)}))}
+function browserSpeak(ai,text){const a=AI[ai];const u=new SpeechSynthesisUtterance(text);voices=voices.length?voices:speechSynthesis.getVoices().filter(v=>v.lang.startsWith('en'));
+ if(voices.length)u.voice=voices[{mod:0,left:1,right:2}[ai]%voices.length];u.pitch=a.pitch;u.rate=a.rate;const t=$('#t-'+ai);
+ u.onstart=()=>t.classList.add('speaking');u.onend=()=>t.classList.remove('speaking');speechSynthesis.speak(u)}
+async function speak(ai,text,send=true){const a=AI[ai];if(!text)return;stopAll(false);const id=stopId;
+ if(send){addLine(a.label,text,a.cls);broadcast({type:'line',who:a.label,text,cls:a.cls})}
+ if(!vsOK){browserSpeak(ai,text);if(send)broadcast({type:'say',ai,text});return}
+ const parts=text.match(/[^.!?]+[.!?]+["')]*\s*|[^.!?]+$/g)||[text];
+ const jobs=parts.map(pt=>fetch(VS,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai,text:pt.trim()})}).then(r=>r.arrayBuffer()));
+ for(const j of jobs){const d=b64(await j);if(id!==stopId)return;playWav(ai,d,id);broadcast({type:'wav',ai,data:d})}}
+function stopAll(send=true){stopId++;speechSynthesis.cancel();window._cur&&window._cur.pause();playQ=Promise.resolve();document.querySelectorAll('.speaking').forEach(t=>t.classList.remove('speaking'));if(send)broadcast({type:'stop'})}
+
+function setMic(on){if(!on&&$('#ptt').classList.contains('on')&&!isHost)setTimeout(()=>conns[0]?.send({type:'turnend',who:myName,party:myParty}),1200);local&&local.getAudioTracks().forEach(t=>t.enabled=on);$('#ptt').classList.toggle('on',on);on?rec.start():rec.stop()}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const rec={r:null,on:false,start(){if(!SR||this.on)return;this.on=true;this.r=new SR();this.r.lang='en-GB';this.r.continuous=true;this.r.interimResults=false;
+ this.r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal){const text=e.results[i][0].transcript.trim();if(!text)continue;const m={type:'line',who:myName,text};addLine(myName,text);isHost?broadcast(m):conns[0]?.send(m)}};
+ this.r.onend=()=>{if(this.on)try{this.r.start()}catch(e){}};try{this.r.start()}catch(e){}},stop(){this.on=false;try{this.r&&this.r.stop()}catch(e){}}};
+
+document.querySelectorAll('.ask').forEach((b,i)=>b.title='Shortcut: '+(i+1));
+addEventListener('keydown',e=>{if(isHost&&['Digit1','Digit2','Digit3'].includes(e.code)&&e.target.tagName!=='INPUT'){document.querySelectorAll('.ask')[+e.code.slice(-1)-1].click()}});
+const ptt=$('#ptt');ptt.onmousedown=()=>setMic(true);ptt.onmouseup=ptt.onmouseleave=()=>setMic(false);
+ptt.ontouchstart=e=>{e.preventDefault();setMic(true)};ptt.ontouchend=()=>setMic(false);
+addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&e.target.tagName!=='INPUT'&&e.target.tagName!=='TEXTAREA'){e.preventDefault();setMic(true)}});
+addEventListener('keyup',e=>{if(e.code==='Space')setMic(false)});
+
+let pending=null,lastCopied='';
+function buildPrompt(ai){const a=AI[ai];const recent=lines.slice(-14).map(l=>`${l.who}: ${l.text}`).join('\n');return `${a.prompt}\n\nDebate so far:\n${recent||'(just starting)'}\n\nYour turn now. Respond directly to what was just said.`}
+async function autoPrep(ai,who){pending=ai;const txt=buildPrompt(ai);lastCopied=txt;const n={left:'ChatGPT',right:'Grok',mod:'Claude'}[ai];
+ try{await navigator.clipboard.writeText(txt);$('#readytxt').textContent=`${who} finished. Prompt copied: paste into ${n} now.`}catch(e){$('#readytxt').textContent=`${who} finished. Press ${ai==='left'?2:3} to copy for ${n}.`}
+ $('#ready').hidden=false;try{new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=').play()}catch(e){}}
+document.querySelectorAll('.ask').forEach(b=>b.onclick=async()=>{const a=AI[b.dataset.ai];pending=b.dataset.ai;
+ const recent=lines.slice(-14).map(l=>`${l.who}: ${l.text}`).join('\n');
+ const txt=`${a.prompt}\n\nDebate so far:\n${recent||'(just starting)'}\n\nYour turn now.`;
+ await navigator.clipboard.writeText(txt);lastCopied=txt;b.textContent='Copied ✓';setTimeout(()=>b.textContent='Copy for '+(b.dataset.ai==='mod'?'Claude':b.dataset.ai==='left'?'ChatGPT':'Grok'),1500)});
+document.querySelectorAll('.say').forEach(b=>b.onclick=async()=>{let t='';try{t=await navigator.clipboard.readText()}catch(e){t=prompt('Paste the AI reply:')}speak(b.dataset.ai,(t||'').trim())});
+$('#stopsay').onclick=()=>stopAll();
+$('#dl').onclick=()=>{const b=new Blob([lines.map(l=>`[${l.t}] ${l.who}: ${l.text}`).join('\n')],{type:'text/plain'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='transcript.txt';a.click()};
+addEventListener('focus',async()=>{if(!pending)return;let t='';try{t=(await navigator.clipboard.readText()).trim()}catch(e){return}
+ if(t&&t!==lastCopied.trim()){const ai=pending;pending=null;$('#ready').hidden=true;speak(ai,t)}});
+$('#copylink').onclick=()=>navigator.clipboard.writeText($('#link').value);
+
+function watchNet(call,id){setInterval(async()=>{const pc=call.peerConnection;if(!pc)return;const el=document.querySelector('#v-'+id+' .net');if(!el)return;
+ let rtt=null,lost=0,recv=0;(await pc.getStats()).forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&r.currentRoundTripTime!=null)rtt=r.currentRoundTripTime*1000;if(r.type==='inbound-rtp'&&r.kind==='video'){lost+=r.packetsLost||0;recv+=r.packetsReceived||0}});
+ const loss=recv?lost/(lost+recv)*100:0;const ok=rtt!=null&&rtt<250&&loss<3,meh=rtt!=null&&rtt<500&&loss<8;
+ el.textContent=(ok?'🟢 Good':meh?'🟡 Weak':'🔴 Poor')+(rtt!=null?` ${Math.round(rtt)}ms`:'');
+ if(pc.connectionState==='disconnected'||pc.connectionState==='failed')el.textContent='🔴 Disconnected'},2000)}
+
+function wireCall(call,name){calls.push(call);call.on('stream',s=>{tile(call.peer,call.metadata?.name||name||'Guest',s);watchNet(call,call.peer)});
+ call.on('close',()=>document.getElementById('v-'+call.peer)?.remove())}
+
+async function startMedia(){local=await navigator.mediaDevices.getUserMedia({video:true,audio:{echoCancellation:true,noiseSuppression:true}});local.getAudioTracks().forEach(t=>t.enabled=false);tile('me',myName+' (you)',local)}
+
+async function host(){myName='Host';$('#app').hidden=false;$('#hostctl').hidden=false;$('#aictl').hidden=false;$('#dl').hidden=false;
+ await startMedia();peer=new Peer();
+ peer.on('open',id=>{const u=location.origin+location.pathname+'?room='+id;$('#link').value=u;st.textContent='Studio live · waiting for guests'});
+ peer.on('connection',c=>{conns.push(c);c.on('data',m=>onMsg(m,c));c.on('open',()=>{c.send({type:'peers',ids:conns.filter(x=>x!==c).map(x=>x.peer)});lines.forEach(l=>c.send({type:'line',who:l.who,text:l.text}))});st.textContent=`Studio live · ${conns.length} guest(s)`});
+ peer.on('call',call=>{call.answer(local);wireCall(call)});peer.on('error',e=>st.textContent='Error: '+e.type)}
+
+async function guest(){$('#join').hidden=false;$('#gjoin').onclick=async()=>{myName=$('#gname').value.trim()||'Guest';myParty=$('#gparty').value;$('#join').hidden=true;$('#app').hidden=false;
+ await startMedia();peer=new Peer();peer.on('open',()=>{const c=peer.connect(room,{metadata:{name:myName}});conns=[c];c.on('data',m=>onMsg(m,c));
+ const call=peer.call(room,local,{metadata:{name:myName}});wireCall(call,'Studio');st.textContent='Connected to studio'});
+ peer.on('call',call=>{call.answer(local);wireCall(call)});
+ peer.on('error',e=>st.textContent='Error: '+e.type)}}
+if(!SR)addLine('System','Live transcript needs Chrome or Edge.');
+isHost?host():guest();
+</script>
+</body>
+</html>
