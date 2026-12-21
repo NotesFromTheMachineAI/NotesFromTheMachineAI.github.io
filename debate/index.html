@@ -47,9 +47,9 @@ textarea,input{width:100%;background:#0f1115;color:var(--txt);border:1px solid v
 
 <main id="app" hidden>
 <section id="stage">
-<div class="tile ai" id="t-mod"><div class="big mod">Moderator</div><div class="hint">Claude</div></div>
-<div class="tile ai" id="t-left"><div class="big left">Left AI</div><div class="hint">ChatGPT</div></div>
-<div class="tile ai" id="t-right"><div class="big right">Right AI</div><div class="hint">Grok</div></div>
+<div class="tile ai" id="t-mod"><div class="big mod">Moderator</div><div class="hint">AI moderator</div></div>
+<div class="tile ai" id="t-left"><div class="big left">Left AI</div><div class="hint">AI (left)</div></div>
+<div class="tile ai" id="t-right"><div class="big right">Right AI</div><div class="hint">AI (right)</div></div>
 </section>
 <aside>
 <div class="panel" id="hostctl" hidden>
@@ -73,7 +73,7 @@ textarea,input{width:100%;background:#0f1115;color:var(--txt);border:1px solid v
 <button data-ai="right" class="say right">Speak Grok</button></div>
 <div class="row" style="margin-top:8px"><button onclick="autoAsk('mod')" class="mod">Auto Claude</button><button onclick="autoAsk('left')" class="left">Auto ChatGPT</button><button onclick="autoAsk('right')" class="right">Auto Grok</button></div>
 <div class="row" style="margin-top:8px"><input id="ttopic" placeholder="Test topic, e.g. Should the UK rejoin the EU?"><input id="trounds" type="number" value="10" style="flex:0 0 70px"></div>
-<button id="trun" style="width:100%;margin-top:8px">Run test: ChatGPT vs Grok</button>
+<button id="trun" style="width:100%;margin-top:8px">Run test: Left AI vs Right AI</button>
 <button id="stopsay" style="width:100%;margin-top:8px">Stop speaking</button>
 </div>
 <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
@@ -84,9 +84,9 @@ textarea,input{width:100%;background:#0f1115;color:var(--txt);border:1px solid v
 </main>
 
 <script>
-const AI={mod:{label:'Moderator (Claude)',cls:'mod',pitch:1,rate:1.05,prompt:'You are the neutral moderator of a live political debate podcast. Ask the next sharp, fair question, or a follow-up if someone dodged, or correct a factual error from either side. Under 40 words. Reply with only what you will say aloud.'},
-left:{label:'ChatGPT (Left)',cls:'left',pitch:1.1,rate:1.08,prompt:'You are a debater on a live political podcast arguing from a left-of-centre view against a right-leaning politician. Rebut their latest point directly. Under 60 words, spoken style. Reply with only what you will say aloud.'},
-right:{label:'Grok (Right)',cls:'right',pitch:0.85,rate:1.05,prompt:'You are a debater on a live political podcast arguing from a right-of-centre view against a left-leaning politician. Rebut their latest point directly. Under 60 words, spoken style. Reply with only what you will say aloud.'}};
+const AI={mod:{label:'Moderator',cls:'mod',pitch:1,rate:1.05,prompt:'You are the neutral moderator of a live political debate podcast. Ask the next sharp, fair question, or a follow-up if someone dodged, or correct a factual error from either side. Under 40 words. Reply with only what you will say aloud.'},
+left:{label:'Left AI',cls:'left',pitch:1.1,rate:1.08,prompt:'You are a debater on a live political podcast arguing from a left-of-centre view against a right-leaning politician. Rebut their latest point directly. Under 60 words, spoken style. Reply with only what you will say aloud.'},
+right:{label:'Right AI',cls:'right',pitch:0.85,rate:1.05,prompt:'You are a debater on a live political podcast arguing from a right-of-centre view against a left-leaning politician. Rebut their latest point directly. Under 60 words, spoken style. Reply with only what you will say aloud.'}};
 const q=new URLSearchParams(location.search),room=q.get('room'),isHost=!room;
 const $=s=>document.querySelector(s),st=$('#status'),tr=$('#transcript');
 const ptt=document.getElementById('ptt');let myParty='',me,local,peer,conns=[],calls=[],myName=isHost?'Host':'Guest',lines=[];
@@ -105,7 +105,7 @@ function tile(id,name,stream){let t=document.getElementById('v-'+id);if(!t){t=do
  const v=t.querySelector('video');v.srcObject=stream;if(id==='me')v.muted=true;t.querySelector('.name').textContent=name;return t}
 
 let voices=[];speechSynthesis.onvoiceschanged=()=>voices=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('en'));
-const VS='http://localhost:8766';let vsOK=false,playQ=Promise.resolve(),stopId=0;
+const VS='http://localhost:8772';let vsOK=false,playQ=Promise.resolve(),stopId=0;
 fetch(VS).then(r=>vsOK=r.ok).catch(()=>{}).finally(()=>isHost&&addLine('System',vsOK?'Voice server connected (Notes From The Machine voices).':'Voice server not running: using basic browser voices.'));
 const b64=buf=>{let s='',u=new Uint8Array(buf);for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
 function playWav(ai,data,id){playQ=playQ.then(()=>new Promise(res=>{if(id!==stopId)return res();const a=new Audio('data:audio/wav;base64,'+data);const t=$('#t-'+ai);
@@ -134,7 +134,7 @@ addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&!['INPUT','TEXTAR
 
 let pending=null,lastCopied='';window.autoAsk=(ai)=>autoPrep(ai,'Host');
 function buildPrompt(ai){const a=AI[ai];const recent=lines.slice(-14).map(l=>`${l.who}: ${l.text}`).join('\n');return `${a.prompt}\n\nDebate so far:\n${recent||'(just starting)'}\n\nYour turn now. Respond directly to what was just said.`}
-async function autoPrep(ai,who){if(vsOK){$('#ready').hidden=false;$('#readytxt').textContent=`${{left:'ChatGPT',right:'Grok',mod:'Claude'}[ai]} is thinking…`;try{const r=await (await fetch(VS+'/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai,text:buildPrompt(ai)})})).json();$('#ready').hidden=true;if(r.reply){speak(ai,r.reply);return}}catch(e){}$('#readytxt').textContent='Auto failed: use the copy buttons.'}pending=ai;const txt=buildPrompt(ai);lastCopied=txt;const n={left:'ChatGPT',right:'Grok',mod:'Claude'}[ai];
+async function autoPrep(ai,who){if(vsOK){$('#ready').hidden=false;$('#readytxt').textContent=`${{left:'Left AI',right:'Right AI',mod:'Moderator'}[ai]} is thinking…`;try{const r=await (await fetch(VS+'/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai,text:buildPrompt(ai)})})).json();$('#ready').hidden=true;if(r.reply){speak(ai,r.reply);return}}catch(e){}$('#readytxt').textContent='Auto failed: use the copy buttons.'}pending=ai;const txt=buildPrompt(ai);lastCopied=txt;const n={left:'Left AI',right:'Right AI',mod:'Moderator'}[ai];
  try{await navigator.clipboard.writeText(txt);$('#readytxt').textContent=`${who} finished. Prompt copied: paste into ${n} now.`}catch(e){$('#readytxt').textContent=`${who} finished. Press ${ai==='left'?2:3} to copy for ${n}.`}
  $('#ready').hidden=false;try{new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=').play()}catch(e){}}
 document.querySelectorAll('.ask').forEach(b=>b.onclick=async()=>{const a=AI[b.dataset.ai];pending=b.dataset.ai;
@@ -175,7 +175,7 @@ function wer(ref,hyp){const r=words(ref),h=words(hyp);const d=Array.from({length
  for(let i=1;i<=r.length;i++)for(let j=1;j<=h.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(r[i-1]===h[j-1]?0:1));return r.length?d[r.length][h.length]/r.length:0}
 let heard=[];const _al=addLine;addLine=function(who,text,cls){if(who===myName)heard.push(text);return _al(who,text,cls)};
 let testing=false;
-$('#trun').onclick=async()=>{if(testing){testing=false;$('#trun').textContent='Run test: ChatGPT vs Grok';return}
+$('#trun').onclick=async()=>{if(testing){testing=false;$('#trun').textContent='Run test: Left AI vs Right AI';return}
  testing=true;$('#trun').textContent='Stop test';const topic=$('#ttopic').value||'Should the UK bring back national service?',n=+$('#trounds').value||10;
  lines.push({t:'',who:'Moderator (Claude)',text:'Quickfire debate topic: '+topic+'. Keep every answer to one or two sentences.'});
  const res=[];setMic(true);
@@ -185,7 +185,7 @@ $('#trun').onclick=async()=>{if(testing){testing=false;$('#trun').textContent='R
   heard=[];const t1=performance.now();await speak(ai,r.reply);await playQ;const voice=(performance.now()-t1)/1000;await new Promise(z=>setTimeout(z,1500));
   const w=wer(r.reply,heard.join(' '));res.push({ai,think,voice,w,ok:true});
   _al('Test',`Turn ${i+1} ${ai==='left'?'ChatGPT':'Grok'}: reply ${think.toFixed(1)}s, spoken ${voice.toFixed(1)}s, transcript accuracy ${Math.round((1-Math.min(w,1))*100)}%`,'mod')}
- setMic(false);testing=false;$('#trun').textContent='Run test: ChatGPT vs Grok';
+ setMic(false);testing=false;$('#trun').textContent='Run test: Left AI vs Right AI';
  const ok=res.filter(x=>x.ok),avg=k=>ok.length?(ok.reduce((a,x)=>a+x[k],0)/ok.length):0;
  const summary=`TEST DONE: ${ok.length}/${res.length} turns worked. Avg reply ${avg('think').toFixed(1)}s, avg transcript accuracy ${Math.round((1-avg('w'))*100)}%.`;
  _al('Test',summary,'mod');window.testResults={res,summary}};
